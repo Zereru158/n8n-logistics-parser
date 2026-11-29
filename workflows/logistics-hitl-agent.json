@@ -1,0 +1,641 @@
+{
+  "name": "Logistics Quotes -> CRM",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "Using webhook for tests. Enable IMAP node for real inbox.",
+        "height": 120,
+        "width": 380,
+        "color": 4
+      },
+      "id": "sticky-1",
+      "name": "Note 1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [180, 60]
+    },
+    {
+      "parameters": {
+        "content": "DeepSeek -> JSON. On error, alert on Telegram instead of failing.",
+        "height": 120,
+        "width": 360,
+        "color": 5
+      },
+      "id": "sticky-2",
+      "name": "Note 2",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [860, 60]
+    },
+    {
+      "parameters": {
+        "content": "Check NIP checksum and line-item totals.",
+        "height": 120,
+        "width": 320,
+        "color": 3
+      },
+      "id": "sticky-3",
+      "name": "Note 3",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [1320, 60]
+    },
+    {
+      "parameters": {
+        "content": "Telegram buttons + Wait for click.",
+        "height": 120,
+        "width": 340,
+        "color": 6
+      },
+      "id": "sticky-4",
+      "name": "Note 4",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [1780, 60]
+    },
+    {
+      "parameters": {
+        "content": "Send approved JSON to CRM webhook.",
+        "height": 120,
+        "width": 320,
+        "color": 4
+      },
+      "id": "sticky-5",
+      "name": "Note 5",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [2380, 20]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "logistics-intake",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "node-webhook",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [200, 240],
+      "webhookId": "logistics-intake"
+    },
+    {
+      "parameters": {
+        "options": {
+          "allowUnauthorizedCerts": false
+        }
+      },
+      "id": "node-imap",
+      "name": "IMAP Email",
+      "type": "n8n-nodes-base.emailReadImap",
+      "typeVersion": 2,
+      "position": [200, 440],
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-has-pdf",
+              "leftValue": "={{ $binary && $binary.attachment_0 ? true : false }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "node-has-pdf",
+      "name": "Has PDF?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [420, 340]
+    },
+    {
+      "parameters": {
+        "operation": "pdf",
+        "binaryPropertyName": "attachment_0",
+        "options": {}
+      },
+      "id": "node-extract-pdf",
+      "name": "Read PDF",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [620, 220]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "set-subject",
+              "name": "subject",
+              "value": "={{ $json.body?.subject || $json.subject || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "set-from",
+              "name": "sender_email",
+              "value": "={{ $json.body?.from || $json.from || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "set-text",
+              "name": "raw_text",
+              "value": "={{ $json.text || $json.body?.body || $json.textPlain || JSON.stringify($json) }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "node-normalize",
+      "name": "Prep text",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [820, 340]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Extract logistics offer or delivery notice fields as JSON.\n\nSubject: {{ $json.subject }}\nFrom: {{ $json.sender_email }}\nBody:\n{{ $json.raw_text }}",
+        "hasOutputParser": true,
+        "options": {}
+      },
+      "id": "node-llm-chain",
+      "name": "Extract data",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.4,
+      "position": [1040, 340],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "model": "deepseek-chat",
+        "options": {
+          "temperature": 0.1
+        }
+      },
+      "id": "node-deepseek",
+      "name": "DeepSeek",
+      "type": "@n8n/n8n-nodes-langchain.lmChatDeepSeek",
+      "typeVersion": 1,
+      "position": [1000, 560]
+    },
+    {
+      "parameters": {
+        "schemaType": "manual",
+        "inputSchema": "{\n  \"type\": \"object\",\n  \"required\": [\"document_type\", \"document_number\", \"issue_date\", \"delivery_deadline\", \"sender\", \"line_items\", \"totals\"],\n  \"properties\": {\n    \"document_type\": { \"type\": \"string\", \"enum\": [\"offer\", \"delivery_notice\"] },\n    \"document_number\": { \"type\": \"string\" },\n    \"issue_date\": { \"type\": \"string\" },\n    \"delivery_deadline\": { \"type\": \"string\" },\n    \"sender\": {\n      \"type\": \"object\",\n      \"required\": [\"company_name\", \"nip\", \"email\"],\n      \"properties\": {\n        \"company_name\": { \"type\": \"string\" },\n        \"nip\": { \"type\": \"string\" },\n        \"email\": { \"type\": \"string\" }\n      }\n    },\n    \"line_items\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"object\",\n        \"required\": [\"description\", \"quantity\", \"unit\", \"unit_price_net\", \"total_net\", \"vat_rate\"],\n        \"properties\": {\n          \"description\": { \"type\": \"string\" },\n          \"quantity\": { \"type\": \"number\" },\n          \"unit\": { \"type\": \"string\" },\n          \"unit_price_net\": { \"type\": \"number\" },\n          \"total_net\": { \"type\": \"number\" },\n          \"vat_rate\": { \"type\": \"number\" }\n        }\n      }\n    },\n    \"totals\": {\n      \"type\": \"object\",\n      \"required\": [\"net_total\", \"vat_total\", \"gross_total\", \"currency\"],\n      \"properties\": {\n        \"net_total\": { \"type\": \"number\" },\n        \"vat_total\": { \"type\": \"number\" },\n        \"gross_total\": { \"type\": \"number\" },\n        \"currency\": { \"type\": \"string\" }\n      }\n    },\n    \"confidence_score\": { \"type\": \"number\" },\n    \"notes\": { \"type\": \"string\" }\n  }\n}"
+      },
+      "id": "node-output-parser",
+      "name": "JSON Parser",
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.2,
+      "position": [1180, 560]
+    },
+    {
+      "parameters": {
+        "jsCode": "const NIP_WEIGHTS = [6, 5, 7, 2, 3, 4, 5, 6, 7];\nconst EPSILON = 0.05;\n\nfunction isValidPolishNip(rawNip) {\n  const digits = String(rawNip ?? '').replace(/\\D/g, '');\n  if (digits.length !== 10) return false;\n\n  const checksum = NIP_WEIGHTS.reduce((acc, w, idx) => acc + Number(digits[idx]) * w, 0) % 11;\n  // Control digit 10 is invalid under Polish tax ID rules\n  return checksum !== 10 && checksum === Number(digits[9]);\n}\n\nconst validatedDocs = [];\n\nfor (const entry of $input.all()) {\n  const doc = entry.json.output ?? entry.json;\n  const errors = [];\n\n  const nip = doc?.sender?.nip;\n  if (!isValidPolishNip(nip)) {\n    errors.push(`Invalid NIP: ${nip || 'missing'}`);\n  }\n\n  const lineItems = Array.isArray(doc?.line_items) ? doc.line_items : [];\n  if (!lineItems.length) {\n    errors.push('No line items');\n  }\n\n  let computedNet = 0;\n  lineItems.forEach((line, idx) => {\n    const expectedLineNet = Number(line.quantity ?? 0) * Number(line.unit_price_net ?? 0);\n    const actualLineNet = Number(line.total_net ?? 0);\n    if (Math.abs(expectedLineNet - actualLineNet) > EPSILON) {\n      errors.push(`Line ${idx + 1} mismatch: ${line.quantity} x ${line.unit_price_net} != ${line.total_net}`);\n    }\n    computedNet += actualLineNet;\n  });\n\n  const netTotal = Number(doc?.totals?.net_total ?? 0);\n  const vatTotal = Number(doc?.totals?.vat_total ?? 0);\n  const grossTotal = Number(doc?.totals?.gross_total ?? 0);\n\n  if (Math.abs(computedNet - netTotal) > EPSILON) {\n    errors.push(`Items sum (${computedNet.toFixed(2)}) != net (${netTotal.toFixed(2)})`);\n  }\n  if (Math.abs(netTotal + vatTotal - grossTotal) > EPSILON) {\n    errors.push(`net + vat != gross (${grossTotal.toFixed(2)})`);\n  }\n\n  if (!doc?.issue_date || !doc?.delivery_deadline) {\n    errors.push('Missing dates');\n  } else if (new Date(doc.delivery_deadline) < new Date(doc.issue_date)) {\n    errors.push(`Deadline (${doc.delivery_deadline}) before issue date (${doc.issue_date})`);\n  }\n\n  validatedDocs.push({\n    json: {\n      is_valid: errors.length === 0,\n      validation_errors: errors,\n      extracted_data: doc\n    }\n  });\n}\n\nreturn validatedDocs;"
+      },
+      "id": "node-validate",
+      "name": "Check NIP & math",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1320, 280]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-is-valid",
+              "leftValue": "={{ $json.is_valid }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "node-if-valid",
+      "name": "Valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1540, 280]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $env.TELEGRAM_CHAT_ID }}",
+        "text": "=Check manually:\n{{ $json.validation_errors ? $json.validation_errors.join('\\n') : ($json.error?.message || 'Extraction failed') }}\n\nCompany: {{ $json.extracted_data?.sender?.company_name || 'Unknown' }}\nNIP: {{ $json.extracted_data?.sender?.nip || 'N/A' }}",
+        "additionalFields": {}
+      },
+      "id": "node-telegram-fallback",
+      "name": "Telegram error",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [1540, 520]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $env.TELEGRAM_CHAT_ID }}",
+        "text": "=New {{ $json.extracted_data.document_type }}: *{{ $json.extracted_data.document_number }}*\n{{ $json.extracted_data.sender.company_name }} (NIP: `{{ $json.extracted_data.sender.nip }}`)\nDeadline: {{ $json.extracted_data.delivery_deadline }}\nTotal: {{ $json.extracted_data.totals.gross_total }} {{ $json.extracted_data.totals.currency }}",
+        "replyMarkup": "inlineKeyboard",
+        "inlineKeyboard": {
+          "rows": [
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "Approve",
+                    "additionalFields": {
+                      "url": "={{ $execution.resumeUrl }}{{ $execution.resumeUrl.includes('?') ? '&' : '?' }}action=approve"
+                    }
+                  },
+                  {
+                    "text": "Reject",
+                    "additionalFields": {
+                      "url": "={{ $execution.resumeUrl }}{{ $execution.resumeUrl.includes('?') ? '&' : '?' }}action=reject"
+                    }
+                  },
+                  {
+                    "text": "Edit",
+                    "additionalFields": {
+                      "url": "={{ $execution.resumeUrl }}{{ $execution.resumeUrl.includes('?') ? '&' : '?' }}action=edit"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "additionalFields": {
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "node-telegram-hitl",
+      "name": "Telegram approve",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [1780, 260]
+    },
+    {
+      "parameters": {
+        "resume": "webhook",
+        "options": {}
+      },
+      "id": "node-wait",
+      "name": "Wait",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [1980, 260],
+      "webhookId": "logistics-hitl-resume"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.query.action }}",
+                    "rightValue": "approve",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Approve"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.query.action }}",
+                    "rightValue": "edit",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Edit"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.query.action }}",
+                    "rightValue": "reject",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Reject"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "node-switch",
+      "name": "Action",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3,
+      "position": [2180, 260]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.CRM_WEBHOOK_URL }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($('Check NIP & math').item.json.extracted_data) }}",
+        "options": {}
+      },
+      "id": "node-crm-http",
+      "name": "Post to CRM",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2420, 140],
+      "retryOnFail": true,
+      "maxTries": 3
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $env.TELEGRAM_CHAT_ID }}",
+        "text": "=Saved {{ $('Check NIP & math').item.json.extracted_data.document_number }} to CRM.",
+        "additionalFields": {}
+      },
+      "id": "node-telegram-confirmed",
+      "name": "Telegram ok",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [2640, 140]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $env.TELEGRAM_CHAT_ID }}",
+        "text": "={{ $('Check NIP & math').item.json.extracted_data.document_number }} flagged for manual edit.",
+        "additionalFields": {}
+      },
+      "id": "node-telegram-edit",
+      "name": "Telegram edit",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [2420, 320]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $env.TELEGRAM_CHAT_ID }}",
+        "text": "=Rejected {{ $('Check NIP & math').item.json.extracted_data.document_number }}.",
+        "additionalFields": {}
+      },
+      "id": "node-telegram-reject",
+      "name": "Telegram reject",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [2420, 480]
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Has PDF?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IMAP Email": {
+      "main": [
+        [
+          {
+            "node": "Has PDF?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has PDF?": {
+      "main": [
+        [
+          {
+            "node": "Read PDF",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prep text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read PDF": {
+      "main": [
+        [
+          {
+            "node": "Prep text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prep text": {
+      "main": [
+        [
+          {
+            "node": "Extract data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "DeepSeek": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Extract data",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "JSON Parser": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "Extract data",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract data": {
+      "main": [
+        [
+          {
+            "node": "Check NIP & math",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Telegram error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check NIP & math": {
+      "main": [
+        [
+          {
+            "node": "Valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Valid?": {
+      "main": [
+        [
+          {
+            "node": "Telegram approve",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Telegram error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Telegram approve": {
+      "main": [
+        [
+          {
+            "node": "Wait",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait": {
+      "main": [
+        [
+          {
+            "node": "Action",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Action": {
+      "main": [
+        [
+          {
+            "node": "Post to CRM",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Telegram edit",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Telegram reject",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Post to CRM": {
+      "main": [
+        [
+          {
+            "node": "Telegram ok",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
